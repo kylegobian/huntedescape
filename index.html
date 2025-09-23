@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Haunted Escape — Levels</title>
+  <style>
+    body { margin:0; overflow:hidden; background:#000; font-family:Arial, sans-serif; }
+    canvas {
+      display:none; background:#111; border:3px solid red;
+      box-shadow:0 0 20px rgba(255,0,0,0.6); opacity:0; transition:opacity 0.5s;
+      position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+      z-index:1;
+    }
+    #overlay-bg {
+      position:absolute; inset:0;
+      background:url("https://i.ibb.co/3cJHyrk/scary-face.jpg") center/cover no-repeat;
+      filter:blur(6px) brightness(0.3); z-index:9;
+    }
+    #overlay {
+      position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+      z-index:10; transition:opacity 1s;
+    }
+    .menu { text-align:center; max-width:420px; }
+    .menu h1 { font-size:3em; color:white; text-shadow:2px 2px 10px red; margin-bottom:20px; }
+    #levelSelect { display:flex; flex-direction:column; gap:12px; margin-bottom:12px; }
+    .levelBtn {
+      padding:12px 24px; font-size:1.15em; background:#111; color:white;
+      border:2px solid red; cursor:pointer; border-radius:8px;
+      transition:transform .08s, background .15s;
+    }
+    .levelBtn:hover { transform:translateY(-2px); background:red; }
+    .locked { background:#222; color:#777; cursor:not-allowed; border:2px solid #444; }
+    #controls { display:flex; gap:10px; justify-content:center; margin-top:8px; }
+    #controls button { padding:10px 16px; border-radius:6px; border:2px solid red; background:#111; color:white; cursor:pointer; }
+    #static { position:absolute; inset:0; background:url("https://media.giphy.com/media/oEI9uBYSzLpBK/giphy.gif") center/cover; display:none; z-index:20; }
+    #message {
+      position:absolute; top:35%; left:50%; transform:translate(-50%,-50%);
+      font-size:2em; color:white; display:none; text-shadow:2px 2px 10px red;
+      text-align:center; z-index:15; padding:12px 18px; border-radius:8px; background:rgba(0,0,0,0.6);
+    }
+    #restartBtn, #homeBtn, #nextLevelBtn {
+      display:none; position:absolute; left:50%; transform:translateX(-50%);
+      padding:12px 26px; font-size:1.1em; background:#222; color:white;
+      border:2px solid red; cursor:pointer; border-radius:8px; z-index:15;
+      animation:pulse 2s infinite; box-shadow:0 0 15px red;
+    }
+    #restartBtn { top:55%; }
+    #homeBtn { top:65%; }
+    #nextLevelBtn { top:75%; }
+    #restartBtn:hover, #homeBtn:hover, #nextLevelBtn:hover { background:red; color:black; }
+    @keyframes pulse { 0%{background:#111; box-shadow:0 0 10px red;} 50%{background:#400; box-shadow:0 0 25px red;} 100%{background:#111; box-shadow:0 0 10px red;} }
+  </style>
+</head>
+<body>
+  <!-- Blurred background -->
+  <div id="overlay-bg"></div>
+
+  <!-- Menu -->
+  <div id="overlay">
+    <div class="menu">
+      <h1>👻 Haunted Escape</h1>
+      <div id="levelSelect">
+        <button class="levelBtn" data-level="1">Level 1</button>
+        <button class="levelBtn locked" data-level="2">Level 2 🔒</button>
+        <button class="levelBtn locked" data-level="3">Level 3 🔒</button>
+        <button class="levelBtn locked" data-level="4">Level 4 🔒</button>
+        <button class="levelBtn locked" data-level="5">Level 5 🔒</button>
+      </div>
+      <div id="controls"><button id="resetProgressBtn">Reset Progress</button></div>
+    </div>
+  </div>
+
+  <!-- Static transition -->
+  <div id="static"></div>
+
+  <!-- Game -->
+  <canvas id="gameCanvas" width="900" height="600"></canvas>
+  <div id="message"></div>
+  <button id="restartBtn">🔄 Play Again</button>
+  <button id="homeBtn">🏠 Home Menu</button>
+  <button id="nextLevelBtn">➡️ Next Level</button>
+
+  <!-- Sounds -->
+  <audio id="bgm" loop><source src="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3" type="audio/mpeg"></audio>
+  <audio id="heartbeat" loop><source src="https://cdn.pixabay.com/audio/2021/09/30/audio_66e9d44c92.mp3" type="audio/mpeg"></audio>
+
+  <script>
+  const canvas=document.getElementById("gameCanvas"),ctx=canvas.getContext("2d");
+  const restartBtn=document.getElementById("restartBtn"),homeBtn=document.getElementById("homeBtn"),nextLevelBtn=document.getElementById("nextLevelBtn");
+  const message=document.getElementById("message"),overlay=document.getElementById("overlay"),overlayBg=document.getElementById("overlay-bg"),staticOverlay=document.getElementById("static");
+  const bgm=document.getElementById("bgm"),heartbeat=document.getElementById("heartbeat"),levelButtons=document.querySelectorAll(".levelBtn"),resetProgressBtn=document.getElementById("resetProgressBtn");
+
+  let player,keysToCollect,monster,exitDoor,gameLoopId,isGameOver=false,walls=[],currentLevel=1;
+  let unlockedLevel=parseInt(localStorage.getItem("haunted_unlockedLevel")||"1",10);
+
+  // Images
+  const playerImg=new Image();playerImg.src="img/Knight.gif";
+  const ghostImg=new Image();ghostImg.src="img/ghost.png";
+  const keyImg=new Image();keyImg.src="img/key.png";
+  const doorImg=new Image();doorImg.src="img/door.png";
+
+  // Levels
+  const levels={ /* same level data as before */ 
+    1:{walls:[{x:0,y:0,w:canvas.width,h:20},{x:0,y:canvas.height-20,w:canvas.width,h:20},{x:0,y:0,w:20,h:canvas.height},{x:canvas.width-20,y:0,w:20,h:canvas.height},{x:200,y:150,w:400,h:20},{x:300,y:300,w:20,h:200}],keys:[{x:150,y:100,collected:false},{x:700,y:200,collected:false}],exit:{x:canvas.width-80,y:canvas.height-80}},
+    2:{walls:[{x:0,y:0,w:canvas.width,h:20},{x:0,y:canvas.height-20,w:canvas.width,h:20},{x:0,y:0,w:20,h:canvas.height},{x:canvas.width-20,y:0,w:20,h:canvas.height},{x:150,y:150,w:600,h:20},{x:400,y:200,w:20,h:300},{x:250,y:450,w:400,h:20}],keys:[{x:100,y:100,collected:false},{x:600,y:120,collected:false},{x:700,y:500,collected:false}],exit:{x:50,y:canvas.height-100}},
+    3:{walls:[{x:0,y:0,w:canvas.width,h:20},{x:0,y:canvas.height-20,w:canvas.width,h:20},{x:0,y:0,w:20,h:canvas.height},{x:canvas.width-20,y:0,w:20,h:canvas.height},{x:200,y:100,w:20,h:400},{x:500,y:100,w:20,h:400},{x:200,y:300,w:320,h:20}],keys:[{x:100,y:500,collected:false},{x:450,y:250,collected:false},{x:700,y:150,collected:false},{x:360,y:520,collected:false}],exit:{x:canvas.width-120,y:60}},
+    4:{walls:[{x:0,y:0,w:canvas.width,h:20},{x:0,y:canvas.height-20,w:canvas.width,h:20},{x:0,y:0,w:20,h:canvas.height},{x:canvas.width-20,y:0,w:20,h:canvas.height},{x:120,y:120,w:660,h:20},{x:120,y:120,w:20,h:360},{x:760,y:120,w:20,h:360},{x:120,y:460,w:660,h:20},{x:360,y:120,w:20,h:150},{x:520,y:330,w:20,h:150}],keys:[{x:180,y:160,collected:false},{x:720,y:160,collected:false},{x:450,y:300,collected:false},{x:250,y:420,collected:false},{x:650,y:420,collected:false}],exit:{x:canvas.width/2-30,y:canvas.height-80}},
+    5:{walls:[{x:0,y:0,w:canvas.width,h:20},{x:0,y:canvas.height-20,w:canvas.width,h:20},{x:0,y:0,w:20,h:canvas.height},{x:canvas.width-20,y:0,w:20,h:canvas.height},{x:80,y:80,w:740,h:20},{x:80,y:120,w:20,h:400},{x:80,y:500,w:740,h:20},{x:800,y:120,w:20,h:400},{x:140,y:160,w:600,h:20},{x:140,y:200,w:20,h:320},{x:700,y:200,w:20,h:320},{x:200,y:240,w:520,h:20},{x:200,y:280,w:20,h:200},{x:680,y:280,w:20,h:200},{x:260,y:320,w:440,h:20}],keys:[{x:110,y:110,collected:false},{x:790,y:110,collected:false},{x:110,y:510,collected:false},{x:790,y:510,collected:false},{x:450,y:380,collected:false}],exit:{x:canvas.width-80,y:60}}
+  };
+
+  let keysPressed={};
+  document.addEventListener("keydown",e=>keysPressed[e.key]=true);
+  document.addEventListener("keyup",e=>keysPressed[e.key]=false);
+
+  function updateLevelButtonsUI(){levelButtons.forEach(btn=>{const lvl=parseInt(btn.dataset.level,10);if(lvl<=unlockedLevel){btn.classList.remove("locked");btn.innerText=`Level ${lvl}`;}else{btn.classList.add("locked");btn.innerText=`Level ${lvl} 🔒`;}});}
+  updateLevelButtonsUI();
+
+  function loadLevel(level){currentLevel=level;walls=JSON.parse(JSON.stringify(levels[level].walls));keysToCollect=JSON.parse(JSON.stringify(levels[level].keys));exitDoor=Object.assign({size:60,unlocked:false},levels[level].exit||{});resetGame(true);}
+  function unlockNextLevel(){if(unlockedLevel<5){unlockedLevel++;localStorage.setItem("haunted_unlockedLevel",String(unlockedLevel));updateLevelButtonsUI();}}
+
+  levelButtons.forEach(btn=>btn.addEventListener("click",()=>{const lvl=parseInt(btn.dataset.level,10);if(lvl<=unlockedLevel){overlay.style.display="none";overlayBg.style.display="none";staticOverlay.style.display="block";setTimeout(()=>{staticOverlay.style.display="none";canvas.style.display="block";setTimeout(()=>canvas.style.opacity=1,50);bgm.play();heartbeat.play();loadLevel(lvl);},900);}}));
+
+  resetProgressBtn.addEventListener("click",()=>{if(confirm("Reset progress?")){unlockedLevel=1;localStorage.setItem("haunted_unlockedLevel","1");updateLevelButtonsUI();}});
+
+  function resetGame(skipCancel=false){player={x:60,y:60,size:40,speed:4};monster={x:canvas.width-120,y:canvas.height-120,size:50,speed:1.6+currentLevel*0.3};exitDoor.unlocked=false;hideGameOverButtons();isGameOver=false;if(!skipCancel) cancelAnimationFrame(gameLoopId);gameLoop();}
+  function collidesWithWall(x,y,size){return walls.some(w=>x<w.x+w.w&&x+size>w.x&&y<w.y+w.h&&y+size>w.y);}
+  function updatePlayer(){if(isGameOver) return;let newX=player.x,newY=player.y;if(keysPressed["ArrowUp"]||keysPressed["w"]) newY-=player.speed;if(keysPressed["ArrowDown"]||keysPressed["s"]) newY+=player.speed;if(keysPressed["ArrowLeft"]||keysPressed["a"]) newX-=player.speed;if(keysPressed["ArrowRight"]||keysPressed["d"]) newX+=player.speed;if(!collidesWithWall(newX,newY,player.size)){player.x=newX;player.y=newY;}}
+  function drawWalls(){ctx.fillStyle="#333";walls.forEach(w=>ctx.fillRect(w.x,w.y,w.w,w.h));}
+  function drawPlayer(){ctx.drawImage(playerImg,player.x,player.y,player.size,player.size);}
+  function drawMonster(){const cx=player.x+player.size/2,cy=player.y+player.size/2,mx=monster.x+monster.size/2,my=monster.y+monster.size/2;const dist=Math.hypot(mx-cx,my-cy);if(dist<250){ctx.globalAlpha=1;ctx.drawImage(ghostImg,monster.x,monster.y,monster.size,monster.size);}else{ctx.globalAlpha=0.2;ctx.fillStyle="white";ctx.beginPath();ctx.ellipse(mx,my,monster.size/2,monster.size/2,0,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;}}
+  function drawKeys(){keysToCollect.forEach(k=>{if(!k.collected) ctx.drawImage(keyImg,k.x-12,k.y-12,24,24);});}
+  function checkKeyCollection(){keysToCollect.forEach(k=>{if(!k.collected&&Math.abs(player.x-k.x)<28&&Math.abs(player.y-k.y)<28){k.collected=true;monster.speed+=0.3;}});if(keysToCollect.every(k=>k.collected)) exitDoor.unlocked=true;}
+  function updateMonster(){let dx=player.x-monster.x,dy=player.y-monster.y,dist=Math.sqrt(dx*dx+dy*dy);if(dist>0){monster.x+=dx/dist*monster.speed;monster.y+=dy/dist*monster.speed;}if(Math.abs(player.x-monster.x)<28&&Math.abs(player.y-monster.y)<28) gameOver("You were caught 💀");heartbeat.volume=Math.min(1,Math.max(0,1-dist/450));}
+  function drawExitDoor(){ctx.globalAlpha=exitDoor.unlocked?1:0.4;ctx.drawImage(doorImg,exitDoor.x,exitDoor.y,exitDoor.size,exitDoor.size);ctx.globalAlpha=1;}
+  function checkExit(){if(exitDoor.unlocked&&Math.abs(player.x-exitDoor.x)<36&&Math.abs(player.y-exitDoor.y)<36) gameOver("You escaped 🔑🚪",true);}
+  function drawHUD(){let c=keysToCollect.filter(k=>k.collected).length;ctx.font="bold 22px Arial";ctx.textAlign="left";ctx.textBaseline="top";ctx.lineWidth=4;ctx.strokeStyle="black";ctx.strokeText(`Level ${currentLevel} - Keys ${c}/${keysToCollect.length}`,20,20);ctx.fillStyle="red";ctx.fillText(`Level ${currentLevel} - Keys ${c}/${keysToCollect.length}`,20,20);}
+  function drawFogOfWar(){if(!player) return;ctx.save();ctx.fillStyle="rgba(0,0,0,0.9)";ctx.fillRect(0,0,canvas.width,canvas.height);const cx=player.x+player.size/2,cy=player.y+player.size/2;const grad=ctx.createRadialGradient(cx,cy,60,cx,cy,250);grad.addColorStop(0,"rgba(0,0,0,0)");grad.addColorStop(1,"rgba(0,0,0,0.95)");ctx.globalCompositeOperation="destination-out";ctx.fillStyle=grad;ctx.fillRect(0,0,canvas.width,canvas.height);ctx.globalCompositeOperation="source-over";ctx.restore();}
+  
+  function gameOver(msg,escaped=false){isGameOver=true;message.innerText=msg;message.style.display="block";restartBtn.style.display="block";homeBtn.style.display="block";nextLevelBtn.style.display="none";cancelAnimationFrame(gameLoopId);heartbeat.pause();heartbeat.currentTime=0;if(escaped){unlockNextLevel();if(currentLevel<5){nextLevelBtn.style.display="block";}}}
+  function hideGameOverButtons(){message.style.display="none";restartBtn.style.display="none";homeBtn.style.display="none";nextLevelBtn.style.display="none";}
+  
+  function gameLoop(){ctx.clearRect(0,0,canvas.width,canvas.height);drawWalls();updatePlayer();drawKeys();checkKeyCollection();drawExitDoor();updateMonster();drawMonster();drawFogOfWar();drawPlayer();checkExit();drawHUD();gameLoopId=requestAnimationFrame(gameLoop);}
+  
+  restartBtn.addEventListener("click",()=>{hideGameOverButtons();resetGame();bgm.play();heartbeat.play();});
+  homeBtn.addEventListener("click",()=>{hideGameOverButtons();canvas.style.display="none";overlay.style.display="flex";overlayBg.style.display="block";bgm.pause();heartbeat.pause();});
+  nextLevelBtn.addEventListener("click",()=>{if(currentLevel<5){hideGameOverButtons();loadLevel(currentLevel+1);bgm.play();heartbeat.play();}});
+  
+  overlay.style.display="flex"; overlayBg.style.display="block";
+  </script>
+</body>
+</html>
